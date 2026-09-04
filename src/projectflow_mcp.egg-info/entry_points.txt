@@ -1,0 +1,2 @@
+[console_scripts]
+projectflow-mcp = projectflow_mcp.server:main
