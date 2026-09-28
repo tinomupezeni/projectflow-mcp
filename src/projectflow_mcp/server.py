@@ -129,20 +129,62 @@ def create_task(title: str, project_id: str, description: str = "", priority: st
     """Create a new task on the board."""
     try:
         api_base_url = os.environ.get("PROJECTFLOW_API_URL", "https://projectflow.thuthuka.tech/api")
-        headers, _ = get_auth()
+        headers, user = get_auth()
+        user_id = user.get("id")
         payload = {
             "title": title,
             "project": project_id,
             "description": description,
-            "priority": priority
+            "priority": priority,
+            "assignees": [user_id]
         }
         res = httpx.post(f"{api_base_url}/tasks/", headers=headers, json=payload)
         res.raise_for_status()
         
         task_id = res.json().get("id")
         return f"Successfully created task! New Task ID: {task_id}"
+    except httpx.HTTPStatusError as e:
+        return f"Error creating task (user_id={user_id}): {e.response.status_code} - {e.response.text}"
     except Exception as e:
         return f"Error creating task: {str(e)}"
+
+@mcp.tool()
+def assign_task(task_id: str, email: str) -> str:
+    """Assign a task to a user by their email address (must be an approved,
+    active member of the task's workspace)."""
+    try:
+        api_base_url = os.environ.get("PROJECTFLOW_API_URL", "https://projectflow.thuthuka.tech/api")
+        headers, _ = get_auth()
+
+        # /api/users/search/ matches on name OR email substring, restricted
+        # to approved+active users - filter to an exact email match so a
+        # partial address (or another user sharing part of it) can't
+        # silently assign the wrong person.
+        search_res = httpx.get(f"{api_base_url}/users/search/", headers=headers, params={"q": email})
+        search_res.raise_for_status()
+        candidates = search_res.json()
+        if isinstance(candidates, dict):
+            candidates = candidates.get("results", [])
+
+        match = next((u for u in candidates if u.get("email", "").lower() == email.lower()), None)
+        if not match:
+            return (
+                f"No approved, active user found with email '{email}'. "
+                "They may not be a member of this task's workspace yet, "
+                "or their account isn't approved."
+            )
+
+        patch_res = httpx.patch(
+            f"{api_base_url}/tasks/{task_id}/",
+            headers=headers,
+            json={"assignees": [match.get("id")]},
+        )
+        patch_res.raise_for_status()
+        return f"Successfully assigned task {task_id} to {match.get('name') or email}."
+    except httpx.HTTPStatusError as e:
+        return f"Error assigning task: {e.response.status_code} - {e.response.text}"
+    except Exception as e:
+        return f"Error assigning task: {str(e)}"
 
 @mcp.tool()
 def create_subtask(title: str, task_id: str, description: str = "") -> str:

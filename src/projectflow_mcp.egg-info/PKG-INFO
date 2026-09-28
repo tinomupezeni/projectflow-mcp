@@ -6,7 +6,7 @@ Author-email: ProjectFlow <hello@projectflow.thuthuka.tech>
 License: MIT
 Requires-Python: >=3.9
 Description-Content-Type: text/markdown
-Requires-Dist: mcp>=1.0.0
+Requires-Dist: mcp<2
 Requires-Dist: httpx>=0.27.0
 
 # ProjectFlow MCP Server
