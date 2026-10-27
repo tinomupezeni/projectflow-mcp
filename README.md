@@ -37,8 +37,28 @@ Add the following to your `claude_desktop_config.json` (or `mcp_config.json` for
 
 ## Available AI Tools
 When connected, your AI gains the following capabilities:
+
+### Tasks & Projects
 * `list_projects`: Discover available workspaces and projects.
 * `list_my_tasks`: View assigned tasks and current board status.
 * `get_task_details`: Fetch subtasks and deep descriptions.
 * `update_task_status`: Move tasks to `TODO`, `IN_PROGRESS`, or `DONE`.
 * `create_task` / `create_subtask`: Allow the AI to log bugs or break down its own work.
+* `assign_task`: Assign a task to a teammate by email.
+* `add_project_member` / `remove_project_member`: Manage who's on a project.
+* `list_milestones` / `create_milestone`: Track project milestones.
+* `log_time_entry` / `list_time_entries`: Log and review time spent on tasks.
+* `send_task_reminder` / `remind_overdue_tasks`: Nudge assignees about due/overdue work.
+
+### Chat & Notifications
+* `list_conversations`: List your DMs and project channels.
+* `get_project_channel`: Get (or create) a project's chat channel.
+* `start_direct_message`: Start/resume a DM with a teammate.
+* `list_messages`: Read messages in a channel, DM, or a task's comment thread.
+* `post_message`: Post a message or task comment, with optional @mentions.
+* `search_chat_references`: Find tasks/projects to `#`-reference in a message.
+* `list_notifications` / `mark_notification_read` / `mark_all_notifications_read`: Manage your notification inbox.
+
+### Search
+* `search_users`: Find a teammate's exact email by name/email search.
+* `global_search`: Search across workspaces, projects, and tasks.
