@@ -454,6 +454,12 @@ def list_notifications(unread_only: bool = False) -> str:
             flag = "" if n.get("is_read") else " [UNREAD]"
             output += f"- [{n.get('id')}] ({n.get('type')}) {n.get('title')}: {n.get('message')}{flag}\n"
         return output
+    except httpx.HTTPStatusError as e:
+        if e.response.status_code == 404:
+            return ("Notifications are not available: the ProjectFlow backend does not "
+                    "expose a notifications endpoint yet (GET /api/notifications/ returns 404). "
+                    "This is a backend gap, not a client-side error.")
+        return f"Error listing notifications: {str(e)}"
     except Exception as e:
         return f"Error listing notifications: {str(e)}"
 
@@ -466,6 +472,12 @@ def mark_notification_read(notification_id: str) -> str:
         res = httpx.patch(f"{api_base_url}/notifications/{notification_id}/", headers=headers, json={"is_read": True})
         res.raise_for_status()
         return f"Notification {notification_id} marked as read."
+    except httpx.HTTPStatusError as e:
+        if e.response.status_code == 404:
+            return ("Notifications are not available: the ProjectFlow backend does not "
+                    "expose a notifications endpoint yet. This is a backend gap, not a "
+                    "client-side error.")
+        return f"Error updating notification: {str(e)}"
     except Exception as e:
         return f"Error updating notification: {str(e)}"
 
@@ -478,6 +490,12 @@ def mark_all_notifications_read() -> str:
         res = httpx.post(f"{api_base_url}/notifications/mark-all-read/", headers=headers)
         res.raise_for_status()
         return "All notifications marked as read."
+    except httpx.HTTPStatusError as e:
+        if e.response.status_code == 404:
+            return ("Notifications are not available: the ProjectFlow backend does not "
+                    "expose a notifications endpoint yet. This is a backend gap, not a "
+                    "client-side error.")
+        return f"Error updating notifications: {str(e)}"
     except Exception as e:
         return f"Error updating notifications: {str(e)}"
 
