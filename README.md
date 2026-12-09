@@ -39,7 +39,8 @@ Add the following to your `claude_desktop_config.json` (or `mcp_config.json` for
 When connected, your AI gains the following capabilities:
 
 ### Tasks & Projects
-* `list_projects`: Discover available workspaces and projects.
+* `list_workspaces`: Discover available workspaces and their IDs.
+* `list_projects` / `create_project`: Discover existing projects or create a new project in a workspace (with optional explicit owner and status).
 * `list_my_tasks`: View assigned tasks and current board status.
 * `get_task_details`: Fetch subtasks and deep descriptions.
 * `update_task_status`: Move tasks to `TODO`, `IN_PROGRESS`, or `DONE`.

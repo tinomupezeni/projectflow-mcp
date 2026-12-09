@@ -52,6 +52,71 @@ def find_user_by_email(api_base_url: str, headers: dict, email: str) -> Optional
     return next((u for u in candidates if u.get("email", "").lower() == email.lower()), None)
 
 @mcp.tool()
+def list_workspaces() -> str:
+    """List all workspaces you have access to, with their IDs and names.
+    Useful for getting a workspace_id before creating a project or listing
+    conversations."""
+    try:
+        api_base_url = get_api_base_url()
+        headers, _ = get_auth()
+        res = httpx.get(f"{api_base_url}/workspaces/", headers=headers)
+        res.raise_for_status()
+
+        workspaces = res.json()
+        if isinstance(workspaces, dict):
+            workspaces = workspaces.get("results", [])
+        if not workspaces:
+            return "No workspaces found."
+
+        return "Available Workspaces:\n" + "\n".join(
+            f"- [{w.get('id')}] {w.get('name')}" for w in workspaces
+        )
+    except httpx.HTTPStatusError as e:
+        return f"Error fetching workspaces: {e.response.status_code} - {e.response.text}"
+    except Exception as e:
+        return f"Error fetching workspaces: {str(e)}"
+
+@mcp.tool()
+def create_project(
+    name: str,
+    workspace_id: str,
+    description: str = "",
+    status: str = "planning",
+    owner_email: str = None,
+) -> str:
+    """Create a new project in a workspace (use list_workspaces to find
+    workspace_id). Valid statuses: planning, in-progress, completed, on-hold.
+    Optionally pass owner_email to assign an explicit project owner (must be
+    an accepted member of the workspace; defaults to your own account)."""
+    valid_statuses = ("planning", "in-progress", "completed", "on-hold")
+    if status not in valid_statuses:
+        return f"Error: status must be one of {', '.join(valid_statuses)}."
+
+    try:
+        api_base_url = get_api_base_url()
+        headers, _ = get_auth()
+        payload = {
+            "name": name,
+            "workspace": workspace_id,
+            "description": description,
+            "status": status,
+        }
+        if owner_email:
+            match = find_user_by_email(api_base_url, headers, owner_email)
+            if not match:
+                return f"No approved, active user found with email '{owner_email}'."
+            payload["owner"] = match.get("id")
+
+        res = httpx.post(f"{api_base_url}/projects/", headers=headers, json=payload)
+        res.raise_for_status()
+        p = res.json()
+        return f"Successfully created project '{p.get('name')}'! New Project ID: {p.get('id')}"
+    except httpx.HTTPStatusError as e:
+        return f"Error creating project: {e.response.status_code} - {e.response.text}"
+    except Exception as e:
+        return f"Error creating project: {str(e)}"
+
+@mcp.tool()
 def list_projects() -> str:
     """List all available projects to get their IDs."""
     try:
