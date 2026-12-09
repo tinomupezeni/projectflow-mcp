@@ -47,6 +47,8 @@ When connected, your AI gains the following capabilities:
 * `assign_task`: Assign a task to a teammate by email.
 * `add_project_member` / `remove_project_member`: Manage who's on a project.
 * `list_milestones` / `create_milestone`: Track project milestones.
+* `list_features` / `create_feature` / `update_feature_status` / `reorder_features`: Plan and track a project's feature catalogue — an ordered list of what the system does, with progress derived from linked tasks.
+* `link_task_to_feature`: Link an existing task to a feature (or pass an empty feature_id to unlink); `create_task` also takes an optional `feature_id` to link at creation time.
 * `log_time_entry` / `list_time_entries`: Log and review time spent on tasks.
 * `send_task_reminder` / `remind_overdue_tasks`: Nudge assignees about due/overdue work.
 

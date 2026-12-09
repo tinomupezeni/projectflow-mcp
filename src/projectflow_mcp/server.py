@@ -144,8 +144,10 @@ def update_task_status(task_id: str, status: str) -> str:
         return f"Error updating task: {str(e)}"
 
 @mcp.tool()
-def create_task(title: str, project_id: str, description: str = "", priority: str = "MEDIUM") -> str:
-    """Create a new task on the board."""
+def create_task(title: str, project_id: str, description: str = "", priority: str = "MEDIUM", feature_id: str = None) -> str:
+    """Create a new task on the board. Pass feature_id to link it straight to
+    a feature (see list_features / create_feature) so the feature's progress
+    tracks this task."""
     try:
         api_base_url = os.environ.get("PROJECTFLOW_API_URL", "https://projectflow.thuthuka.tech/api")
         headers, user = get_auth()
@@ -157,6 +159,8 @@ def create_task(title: str, project_id: str, description: str = "", priority: st
             "priority": priority,
             "assignees": [user_id]
         }
+        if feature_id:
+            payload["feature"] = feature_id
         res = httpx.post(f"{api_base_url}/tasks/", headers=headers, json=payload)
         res.raise_for_status()
 
@@ -166,6 +170,27 @@ def create_task(title: str, project_id: str, description: str = "", priority: st
         return f"Error creating task: {e.response.status_code} - {e.response.text}"
     except Exception as e:
         return f"Error creating task: {str(e)}"
+
+@mcp.tool()
+def link_task_to_feature(task_id: str, feature_id: str) -> str:
+    """Link an existing task to a feature (or pass feature_id='' to unlink),
+    so the feature's progress reflects this task's completion."""
+    try:
+        api_base_url = get_api_base_url()
+        headers, _ = get_auth()
+        res = httpx.patch(
+            f"{api_base_url}/tasks/{task_id}/",
+            headers=headers,
+            json={"feature": feature_id or None},
+        )
+        res.raise_for_status()
+        if feature_id:
+            return f"Linked task {task_id} to feature {feature_id}."
+        return f"Unlinked task {task_id} from its feature."
+    except httpx.HTTPStatusError as e:
+        return f"Error linking task to feature: {e.response.status_code} - {e.response.text}"
+    except Exception as e:
+        return f"Error linking task to feature: {str(e)}"
 
 @mcp.tool()
 def assign_task(task_id: str, email: str) -> str:
@@ -369,7 +394,17 @@ def list_messages(conversation_id: str = None, task_id: str = None) -> str:
         for m in messages:
             mentions = m.get("mentions_detail", [])
             mention_str = f" (mentions: {', '.join(u.get('name') for u in mentions)})" if mentions else ""
-            output += f"- [{m.get('id')}] {m.get('sender_name')}: {m.get('body')}{mention_str} ({m.get('created_at')})\n"
+            refs = m.get("references_detail", [])
+            ref_parts = []
+            for r in refs:
+                if r.get("restricted"):
+                    ref_parts.append(r.get("label", "restricted reference"))
+                else:
+                    label = r.get("label") or r.get("type")
+                    link = r.get("link")
+                    ref_parts.append(f"{label}{' -> ' + link if link else ''}")
+            ref_str = f" (references: {'; '.join(ref_parts)})" if ref_parts else ""
+            output += f"- [{m.get('id')}] {m.get('sender_name')}: {m.get('body')}{mention_str}{ref_str} ({m.get('created_at')})\n"
         return output
     except Exception as e:
         return f"Error listing messages: {str(e)}"
@@ -539,6 +574,97 @@ def create_milestone(project_id: str, title: str, due_date: str = None, descript
         return f"Error creating milestone: {e.response.status_code} - {e.response.text}"
     except Exception as e:
         return f"Error creating milestone: {str(e)}"
+
+@mcp.tool()
+def list_features(project_id: str) -> str:
+    """List a project's features in user-flow order, with status and
+    task-linked progress (done/total). Use this to see what the system does
+    and how much of it is built, or to find a feature_id for create_task /
+    link_task_to_feature / update_feature_status."""
+    try:
+        api_base_url = get_api_base_url()
+        headers, _ = get_auth()
+        res = httpx.get(f"{api_base_url}/features/", headers=headers, params={"project_id": project_id})
+        res.raise_for_status()
+
+        features = res.json()
+        if isinstance(features, dict):
+            features = features.get("results", [])
+        if not features:
+            return "No features planned yet for this project."
+
+        output = "Features (in user-flow order):\n"
+        for f in features:
+            indent = "  " if f.get("parent") else ""
+            progress = f" - {f.get('completed_task_count', 0)}/{f.get('task_count', 0)} tasks done" if f.get("task_count") else " - no tasks linked"
+            output += f"{indent}- [{f.get('id')}] {f.get('title')} ({f.get('status_display')}){progress}\n"
+        return output
+    except Exception as e:
+        return f"Error listing features: {str(e)}"
+
+@mcp.tool()
+def create_feature(project_id: str, title: str, description: str = "", parent_id: str = None) -> str:
+    """Add a feature to a project's catalogue: a capability the system has or
+    will have, appended to the end of the user-flow order. Pass parent_id to
+    nest it under another feature. Status starts as 'planned'; link tasks to
+    it (create_task's feature_id, or link_task_to_feature) to track progress,
+    and use update_feature_status to move it to in_progress/done."""
+    try:
+        api_base_url = get_api_base_url()
+        headers, _ = get_auth()
+
+        existing = httpx.get(f"{api_base_url}/features/", headers=headers, params={"project_id": project_id})
+        existing.raise_for_status()
+        current = existing.json()
+        if isinstance(current, dict):
+            current = current.get("results", [])
+
+        payload = {"project": project_id, "title": title, "description": description, "order": len(current)}
+        if parent_id:
+            payload["parent"] = parent_id
+
+        res = httpx.post(f"{api_base_url}/features/", headers=headers, json=payload)
+        res.raise_for_status()
+        return f"Successfully created feature! New Feature ID: {res.json().get('id')}"
+    except httpx.HTTPStatusError as e:
+        return f"Error creating feature: {e.response.status_code} - {e.response.text}"
+    except Exception as e:
+        return f"Error creating feature: {str(e)}"
+
+@mcp.tool()
+def update_feature_status(feature_id: str, status: str) -> str:
+    """Update a feature's status. Valid statuses: planned, in_progress, done."""
+    if status not in ("planned", "in_progress", "done"):
+        return "Error: status must be one of planned, in_progress, done."
+    try:
+        api_base_url = get_api_base_url()
+        headers, _ = get_auth()
+        res = httpx.patch(f"{api_base_url}/features/{feature_id}/", headers=headers, json={"status": status})
+        res.raise_for_status()
+        return f"Successfully updated feature {feature_id} to {status}."
+    except httpx.HTTPStatusError as e:
+        return f"Error updating feature: {e.response.status_code} - {e.response.text}"
+    except Exception as e:
+        return f"Error updating feature: {str(e)}"
+
+@mcp.tool()
+def reorder_features(project_id: str, ordered_feature_ids: list[str]) -> str:
+    """Set the user-flow order of a project's features. Pass every feature_id
+    for the project in the desired order (see list_features)."""
+    try:
+        api_base_url = get_api_base_url()
+        headers, _ = get_auth()
+        res = httpx.post(
+            f"{api_base_url}/features/reorder/",
+            headers=headers,
+            json={"project_id": project_id, "ordered_ids": ordered_feature_ids},
+        )
+        res.raise_for_status()
+        return f"Successfully reordered {len(ordered_feature_ids)} feature(s)."
+    except httpx.HTTPStatusError as e:
+        return f"Error reordering features: {e.response.status_code} - {e.response.text}"
+    except Exception as e:
+        return f"Error reordering features: {str(e)}"
 
 @mcp.tool()
 def log_time_entry(task_id: str, hours: float, date: str = None, notes: str = "") -> str:
