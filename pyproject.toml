@@ -7,7 +7,7 @@ name = "projectflow-mcp"
 version = "0.2.0"
 description = "Official Model Context Protocol (MCP) server for ProjectFlow"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 license = {text = "MIT"}
 authors = [
     {name = "ProjectFlow", email = "hello@projectflow.thuthuka.tech"}

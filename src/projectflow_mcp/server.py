@@ -667,6 +667,274 @@ def reorder_features(project_id: str, ordered_feature_ids: list[str]) -> str:
         return f"Error reordering features: {str(e)}"
 
 @mcp.tool()
+def list_sprint_commitments(date: str = None, mine_only: bool = True) -> str:
+    """List daily sprint commitments. Pass date as YYYY-MM-DD (omit for all
+    dates visible to you). Set mine_only=False to see your team's commitments
+    across projects you can access."""
+    try:
+        api_base_url = get_api_base_url()
+        headers, user = get_auth()
+        params = {}
+        if date:
+            params["date"] = date
+        if mine_only and user.get("id"):
+            params["user_id"] = user.get("id")
+
+        res = httpx.get(f"{api_base_url}/sprints/sprint-commitments/", headers=headers, params=params)
+        res.raise_for_status()
+
+        items = res.json()
+        if isinstance(items, dict):
+            items = items.get("results", [])
+        if not items:
+            return "No sprint commitments found."
+
+        output = "Sprint Commitments:\n"
+        for c in items:
+            witnesses = c.get("witnesses") or []
+            witness_str = (
+                " | Witnesses: " + ", ".join(f"{w.get('witness_email') or w.get('witness')} ({w.get('status')})" for w in witnesses)
+                if witnesses
+                else ""
+            )
+            output += (
+                f"- [{c.get('id')}] ({c.get('status')}) {c.get('date')} — {c.get('task_title')}\n"
+                f"  Outcome: {c.get('outcome')}\n"
+                f"  Done definition: {c.get('done_definition')}{witness_str}\n"
+            )
+        return output
+    except httpx.HTTPStatusError as e:
+        return f"Error listing sprint commitments: {e.response.status_code} - {e.response.text}"
+    except Exception as e:
+        return f"Error listing sprint commitments: {str(e)}"
+
+@mcp.tool()
+def create_sprint_commitment(
+    task_id: str,
+    outcome: str,
+    done_definition: str,
+    witness_emails: list[str] = None,
+) -> str:
+    """Create a daily sprint commitment for today tied to an existing task.
+    outcome must name a deliverable in at least 4 words (e.g. 'Ship CSV import
+    endpoint with unit tests'). done_definition states what proves it is done.
+    Optionally pass witness_emails to tag teammates as witnesses."""
+    try:
+        api_base_url = get_api_base_url()
+        headers, _ = get_auth()
+        payload = {
+            "task": task_id,
+            "outcome": outcome,
+            "done_definition": done_definition,
+        }
+        res = httpx.post(f"{api_base_url}/sprints/sprint-commitments/", headers=headers, json=payload)
+        res.raise_for_status()
+
+        data = res.json()
+        commitment_id = data.get("id")
+        lines = [f"Successfully created sprint commitment! New Commitment ID: {commitment_id}"]
+
+        warnings = data.get("warnings") or []
+        for w in warnings:
+            lines.append(f"Warning: {w}")
+
+        if witness_emails:
+            user_ids = []
+            missing = []
+            for email in witness_emails:
+                match = find_user_by_email(api_base_url, headers, email)
+                if match and match.get("id"):
+                    user_ids.append(match["id"])
+                else:
+                    missing.append(email)
+            if user_ids:
+                w_res = httpx.post(
+                    f"{api_base_url}/sprints/sprint-commitments/{commitment_id}/tag_witnesses/",
+                    headers=headers,
+                    json={"user_ids": user_ids},
+                )
+                w_res.raise_for_status()
+                lines.append(f"Tagged {len(user_ids)} witness(es).")
+            if missing:
+                lines.append(f"Could not find active user(s) for witness email(s): {', '.join(missing)}")
+
+        return "\n".join(lines)
+    except httpx.HTTPStatusError as e:
+        return f"Error creating sprint commitment: {e.response.status_code} - {e.response.text}"
+    except Exception as e:
+        return f"Error creating sprint commitment: {str(e)}"
+
+@mcp.tool()
+def close_sprint_commitment(
+    commitment_id: str,
+    status: str,
+    reason_category: str = None,
+    reason_text: str = "",
+    next_step: str = "",
+) -> str:
+    """Close a sprint commitment. Valid statuses: DONE, PARTIAL, NOT_DONE,
+    DROPPED. When status is not DONE, reason_category is required and must be
+    one of: blocked, scope_grew, estimate_wrong, dependency, priority_changed,
+    away."""
+    valid_statuses = ("DONE", "PARTIAL", "NOT_DONE", "DROPPED")
+    valid_reasons = ("blocked", "scope_grew", "estimate_wrong", "dependency", "priority_changed", "away")
+    if status not in valid_statuses:
+        return f"Error: status must be one of {', '.join(valid_statuses)}."
+    if status != "DONE":
+        if not reason_category or reason_category not in valid_reasons:
+            return f"Error: reason_category is required when status is not DONE and must be one of {', '.join(valid_reasons)}."
+
+    try:
+        api_base_url = get_api_base_url()
+        headers, _ = get_auth()
+        payload = {"status": status, "reason_text": reason_text, "next_step": next_step}
+        if reason_category:
+            payload["reason_category"] = reason_category
+
+        res = httpx.post(
+            f"{api_base_url}/sprints/sprint-commitments/{commitment_id}/close/",
+            headers=headers,
+            json=payload,
+        )
+        res.raise_for_status()
+        return f"Closed sprint commitment {commitment_id} as {status}."
+    except httpx.HTTPStatusError as e:
+        return f"Error closing sprint commitment: {e.response.status_code} - {e.response.text}"
+    except Exception as e:
+        return f"Error closing sprint commitment: {str(e)}"
+
+@mcp.tool()
+def add_sprint_commitment_evidence(
+    commitment_id: str,
+    kind: str,
+    url: str = None,
+    text: str = "",
+) -> str:
+    """Attach proof of completion to a sprint commitment. kind must be one of:
+    link, pr, note."""
+    if kind not in ("link", "pr", "note"):
+        return "Error: kind must be one of link, pr, note."
+    try:
+        api_base_url = get_api_base_url()
+        headers, _ = get_auth()
+        payload = {"kind": kind, "text": text}
+        if url:
+            payload["url"] = url
+        res = httpx.post(
+            f"{api_base_url}/sprints/sprint-commitments/{commitment_id}/add_evidence/",
+            headers=headers,
+            json=payload,
+        )
+        res.raise_for_status()
+        return f"Added {kind} evidence to sprint commitment {commitment_id}."
+    except httpx.HTTPStatusError as e:
+        return f"Error adding evidence: {e.response.status_code} - {e.response.text}"
+    except Exception as e:
+        return f"Error adding evidence: {str(e)}"
+
+@mcp.tool()
+def tag_sprint_commitment_witnesses(commitment_id: str, emails: list[str]) -> str:
+    """Tag one or more teammates (by exact email) as witnesses on a sprint
+    commitment you own."""
+    if not emails:
+        return "Error: provide at least one email address."
+    try:
+        api_base_url = get_api_base_url()
+        headers, _ = get_auth()
+        user_ids = []
+        missing = []
+        for email in emails:
+            match = find_user_by_email(api_base_url, headers, email)
+            if match and match.get("id"):
+                user_ids.append(match["id"])
+            else:
+                missing.append(email)
+        if not user_ids:
+            return f"No approved, active users found for: {', '.join(missing)}"
+
+        res = httpx.post(
+            f"{api_base_url}/sprints/sprint-commitments/{commitment_id}/tag_witnesses/",
+            headers=headers,
+            json={"user_ids": user_ids},
+        )
+        res.raise_for_status()
+        msg = f"Tagged {len(user_ids)} witness(es) on sprint commitment {commitment_id}."
+        if missing:
+            msg += f" Could not find: {', '.join(missing)}"
+        return msg
+    except httpx.HTTPStatusError as e:
+        return f"Error tagging witnesses: {e.response.status_code} - {e.response.text}"
+    except Exception as e:
+        return f"Error tagging witnesses: {str(e)}"
+
+@mcp.tool()
+def decide_sprint_witness(commitment_id: str, decision: str) -> str:
+    """Confirm or dispute a sprint commitment you were tagged as a witness on.
+    decision must be 'confirm' or 'dispute'."""
+    if decision not in ("confirm", "dispute"):
+        return "Error: decision must be 'confirm' or 'dispute'."
+    try:
+        api_base_url = get_api_base_url()
+        headers, _ = get_auth()
+        res = httpx.post(
+            f"{api_base_url}/sprints/sprint-commitments/{commitment_id}/witness/{decision}/",
+            headers=headers,
+        )
+        res.raise_for_status()
+        return f"Recorded witness decision '{decision}' on sprint commitment {commitment_id}."
+    except httpx.HTTPStatusError as e:
+        return f"Error recording witness decision: {e.response.status_code} - {e.response.text}"
+    except Exception as e:
+        return f"Error recording witness decision: {str(e)}"
+
+@mcp.tool()
+def get_sprint_review(week: str = None) -> str:
+    """Get the weekly sprint review rollup (Monday-Friday): per-person
+    completion rates, carry-overs, failure reasons, witness status, and
+    unclosed commitments. Pass week as YYYY-MM-DD (any day in the target week;
+    defaults to the current week)."""
+    try:
+        api_base_url = get_api_base_url()
+        headers, _ = get_auth()
+        params = {"week": week} if week else {}
+        res = httpx.get(f"{api_base_url}/sprints/sprint-review/", headers=headers, params=params)
+        res.raise_for_status()
+
+        data = res.json()
+        lines = [f"Sprint Review ({data.get('week_start')} to {data.get('week_end')}):"]
+
+        rates = data.get("completion_rates") or []
+        if rates:
+            lines.append("\nCompletion rates:")
+            for r in rates:
+                pct = int(round((r.get("rate") or 0) * 100))
+                lines.append(f"- {r.get('name')}: {r.get('done')}/{r.get('total')} ({pct}%)")
+        else:
+            lines.append("\nNo commitments recorded for this week.")
+
+        carry_overs = data.get("carry_overs") or []
+        if carry_overs:
+            lines.append(f"\nCarry-overs ({len(carry_overs)}):")
+            for co in carry_overs:
+                lines.append(f"- [{co.get('task_id')}] {co.get('task_title')} ({co.get('date')})")
+
+        reasons = data.get("reasons") or {}
+        if reasons:
+            lines.append("\nReasons for incomplete/dropped:")
+            for cat, entries in reasons.items():
+                lines.append(f"- {cat}: {len(entries)}")
+
+        unclosed = data.get("unclosed_commitment_ids") or []
+        if unclosed:
+            lines.append(f"\nUnclosed commitments: {len(unclosed)} ({', '.join(unclosed)})")
+
+        return "\n".join(lines)
+    except httpx.HTTPStatusError as e:
+        return f"Error fetching sprint review: {e.response.status_code} - {e.response.text}"
+    except Exception as e:
+        return f"Error fetching sprint review: {str(e)}"
+
+@mcp.tool()
 def log_time_entry(task_id: str, hours: float, date: str = None, notes: str = "") -> str:
     """Log time spent on a task. date is an ISO date string (YYYY-MM-DD),
     defaults to today on the server if omitted."""

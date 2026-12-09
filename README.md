@@ -49,6 +49,9 @@ When connected, your AI gains the following capabilities:
 * `list_milestones` / `create_milestone`: Track project milestones.
 * `list_features` / `create_feature` / `update_feature_status` / `reorder_features`: Plan and track a project's feature catalogue — an ordered list of what the system does, with progress derived from linked tasks.
 * `link_task_to_feature`: Link an existing task to a feature (or pass an empty feature_id to unlink); `create_task` also takes an optional `feature_id` to link at creation time.
+* `list_sprint_commitments` / `create_sprint_commitment` / `close_sprint_commitment`: Manage daily sprint commitments tied to tasks, with outcome, done-definition, and honest closing reasons.
+* `add_sprint_commitment_evidence` / `tag_sprint_commitment_witnesses` / `decide_sprint_witness`: Attach completion proof and confirm/dispute witnessed commitments.
+* `get_sprint_review`: Pull the weekly Monday–Friday sprint review rollup (completion rates, carry-overs, failure reasons, unclosed items).
 * `log_time_entry` / `list_time_entries`: Log and review time spent on tasks.
 * `send_task_reminder` / `remind_overdue_tasks`: Nudge assignees about due/overdue work.
 
