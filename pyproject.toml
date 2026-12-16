@@ -19,3 +19,4 @@ dependencies = [
 
 [project.scripts]
 projectflow-mcp = "projectflow_mcp.server:main"
+projectflow-mcp-alerts = "projectflow_mcp.alerts:main"
