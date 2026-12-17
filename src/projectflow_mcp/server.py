@@ -166,7 +166,8 @@ def list_my_tasks(project_id: str = None, status: str = None) -> str:
             
         output = "Your Assigned Tasks:\n"
         for t in my_tasks:
-            output += f"- [{t.get('id')}] ({t.get('status')}) {t.get('title')} [Priority: {t.get('priority')}]\n"
+            project = t.get('project_name') or t.get('project') or "Unknown project"
+            output += f"- [{t.get('id')}] ({t.get('status')}) {t.get('title')} [Project: {project}] [Priority: {t.get('priority')}]\n"
         return output
     except Exception as e:
         return f"Error fetching tasks: {str(e)}"
@@ -181,7 +182,8 @@ def get_task_details(task_id: str) -> str:
         res.raise_for_status()
         
         t = res.json()
-        output = f"Task: {t.get('title')}\nID: {t.get('id')}\nStatus: {t.get('status')}\nPriority: {t.get('priority')}\n\n"
+        project = t.get('project_name') or t.get('project') or "Unknown project"
+        output = f"Task: {t.get('title')}\nID: {t.get('id')}\nProject: {project}\nStatus: {t.get('status')}\nPriority: {t.get('priority')}\n\n"
         output += f"Description:\n{t.get('description', 'No description provided.')}\n\n"
         
         subtasks = t.get('subtasks', [])
@@ -538,7 +540,7 @@ def list_notifications(unread_only: bool = False) -> str:
     try:
         api_base_url = get_api_base_url()
         headers, _ = get_auth()
-        res = httpx.get(f"{api_base_url}/notifications/", headers=headers)
+        res = httpx.get(f"{api_base_url}/users/notifications/", headers=headers)
         res.raise_for_status()
 
         notifications = res.json()
@@ -555,10 +557,6 @@ def list_notifications(unread_only: bool = False) -> str:
             output += f"- [{n.get('id')}] ({n.get('type')}) {n.get('title')}: {n.get('message')}{flag}\n"
         return output
     except httpx.HTTPStatusError as e:
-        if e.response.status_code == 404:
-            return ("Notifications are not available: the ProjectFlow backend does not "
-                    "expose a notifications endpoint yet (GET /api/notifications/ returns 404). "
-                    "This is a backend gap, not a client-side error.")
         return f"Error listing notifications: {str(e)}"
     except Exception as e:
         return f"Error listing notifications: {str(e)}"
@@ -569,14 +567,10 @@ def mark_notification_read(notification_id: str) -> str:
     try:
         api_base_url = get_api_base_url()
         headers, _ = get_auth()
-        res = httpx.patch(f"{api_base_url}/notifications/{notification_id}/", headers=headers, json={"is_read": True})
+        res = httpx.patch(f"{api_base_url}/users/notifications/{notification_id}/", headers=headers, json={"is_read": True})
         res.raise_for_status()
         return f"Notification {notification_id} marked as read."
     except httpx.HTTPStatusError as e:
-        if e.response.status_code == 404:
-            return ("Notifications are not available: the ProjectFlow backend does not "
-                    "expose a notifications endpoint yet. This is a backend gap, not a "
-                    "client-side error.")
         return f"Error updating notification: {str(e)}"
     except Exception as e:
         return f"Error updating notification: {str(e)}"
@@ -587,14 +581,10 @@ def mark_all_notifications_read() -> str:
     try:
         api_base_url = get_api_base_url()
         headers, _ = get_auth()
-        res = httpx.post(f"{api_base_url}/notifications/mark-all-read/", headers=headers)
+        res = httpx.post(f"{api_base_url}/users/notifications/mark-all-read/", headers=headers)
         res.raise_for_status()
         return "All notifications marked as read."
     except httpx.HTTPStatusError as e:
-        if e.response.status_code == 404:
-            return ("Notifications are not available: the ProjectFlow backend does not "
-                    "expose a notifications endpoint yet. This is a backend gap, not a "
-                    "client-side error.")
         return f"Error updating notifications: {str(e)}"
     except Exception as e:
         return f"Error updating notifications: {str(e)}"

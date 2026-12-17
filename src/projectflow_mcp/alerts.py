@@ -2,7 +2,10 @@
 
 Polls ProjectFlow (and, opt-in, GitHub) for things worth a desktop
 notification -- a task assigned to you, a new chat message, an open pull
-request -- and fires `notify-send` for anything new since the last poll.
+request, or any of the reminders/alerts the backend also emails you
+(task due dates, status changes, mentions, checklist/sprint/meeting
+reminders, witness requests -- see `check_notifications`) -- and fires
+`notify-send` for anything new since the last poll.
 
 This module never runs anything on its own just because the package was
 installed. A user opts in explicitly:
@@ -116,9 +119,10 @@ def check_tasks(client: httpx.Client, user_id: str, state: dict) -> None:
         tid = str(t.get("id"))
         new_ids.append(tid)
         if tid not in seen_set and not is_first_run:
+            project = t.get("project_name") or "Unknown project"
             notify(
                 "ProjectFlow: new task assigned",
-                f"{t.get('title')} [{t.get('priority')}] ({t.get('status')})",
+                f"[{project}] {t.get('title')} [{t.get('priority')}] ({t.get('status')})",
             )
 
     state["seen_task_ids"] = new_ids
@@ -145,6 +149,47 @@ def check_messages(client: httpx.Client, state: dict) -> None:
             sender = last.get("sender_name", "Someone")
             notify(f"ProjectFlow: {label}", f"{sender}: {last.get('body', '')}")
         last_seen[cid] = msg_id
+
+
+def check_notifications(client: httpx.Client, state: dict) -> None:
+    """Poll the generic ProjectFlow notifications feed.
+
+    The backend (users/notification_services.py) funnels every reminder and
+    alert it also emails -- task due/assigned/status-changed, chat mentions,
+    project-referenced-in-chat, checklist reminders, sprint morning/close
+    reminders, meeting reminders, witness requests -- through one
+    `Notification` row per user (`create_notification`/`deliver_notification`).
+    Polling this single endpoint, rather than re-implementing each category
+    here, means a new notification type added on the backend is covered
+    automatically without an alerts.py change.
+    """
+    res = client.get("/users/notifications/")
+    res.raise_for_status()
+    notifications = res.json()
+    if isinstance(notifications, dict):
+        notifications = notifications.get("results", [])
+
+    seen = state.setdefault("seen_notification_ids", [])
+    seen_set = set(seen)
+    is_first_run = not seen
+
+    # Keep only recent IDs so this list doesn't grow forever across months
+    # of polling; the backend already orders newest-first.
+    new_seen = [str(n.get("id")) for n in notifications[:200]]
+
+    urgent_types = {"witness_requested", "broadcast"}
+    for n in notifications:
+        nid = str(n.get("id"))
+        if nid in seen_set or is_first_run:
+            continue
+        urgency = "critical" if n.get("type") in urgent_types else "normal"
+        notify(
+            f"ProjectFlow: {n.get('title', 'Notification')}",
+            n.get("message", ""),
+            urgency=urgency,
+        )
+
+    state["seen_notification_ids"] = new_seen
 
 
 def check_github_prs(state: dict) -> None:
@@ -195,6 +240,7 @@ def run_once() -> int:
     for fn, label in (
         (lambda: check_tasks(client, user_id, state), "task check"),
         (lambda: check_messages(client, state), "message check"),
+        (lambda: check_notifications(client, state), "notification check"),
         (lambda: check_github_prs(state), "github check"),
     ):
         try:
