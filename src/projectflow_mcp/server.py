@@ -1,3 +1,4 @@
+from datetime import date as date_type
 import os
 from typing import Optional
 import httpx
@@ -135,6 +136,14 @@ def list_projects() -> str:
     except Exception as e:
         return f"Error fetching projects: {str(e)}"
 
+def format_due(task: dict) -> str:
+    """' [Due: 2026-12-30]', with LATE when an unfinished task is past its date."""
+    due = (task.get("due_date") or "")[:10]
+    if not due:
+        return ""
+    late = task.get("status") != "DONE" and due < date_type.today().isoformat()
+    return f" [Due: {due}{', LATE' if late else ''}]"
+
 @mcp.tool()
 def list_my_tasks(project_id: str = None, status: str = None) -> str:
     """List tasks assigned specifically to you. Optionally filter by project_id or status."""
@@ -158,7 +167,8 @@ def list_my_tasks(project_id: str = None, status: str = None) -> str:
         my_tasks = []
         for t in tasks:
             is_assignee = (t.get("assignee") == user_id) or (user_id in t.get("assignees", []))
-            if is_assignee:
+            # The backend ignores ?status=, so filter here.
+            if is_assignee and (not status or t.get("status") == status.upper()):
                 my_tasks.append(t)
                 
         if not my_tasks:
@@ -167,7 +177,7 @@ def list_my_tasks(project_id: str = None, status: str = None) -> str:
         output = "Your Assigned Tasks:\n"
         for t in my_tasks:
             project = t.get('project_name') or t.get('project') or "Unknown project"
-            output += f"- [{t.get('id')}] ({t.get('status')}) {t.get('title')} [Project: {project}] [Priority: {t.get('priority')}]\n"
+            output += f"- [{t.get('id')}] ({t.get('status')}) {t.get('title')} [Project: {project}] [Priority: {t.get('priority')}]{format_due(t)}\n"
         return output
     except Exception as e:
         return f"Error fetching tasks: {str(e)}"
@@ -183,7 +193,7 @@ def get_task_details(task_id: str) -> str:
         
         t = res.json()
         project = t.get('project_name') or t.get('project') or "Unknown project"
-        output = f"Task: {t.get('title')}\nID: {t.get('id')}\nProject: {project}\nStatus: {t.get('status')}\nPriority: {t.get('priority')}\n\n"
+        output = f"Task: {t.get('title')}\nID: {t.get('id')}\nProject: {project}\nStatus: {t.get('status')}\nPriority: {t.get('priority')}\nDue: {(t.get('due_date') or 'not set')[:10]}\n\n"
         output += f"Description:\n{t.get('description', 'No description provided.')}\n\n"
         
         subtasks = t.get('subtasks', [])
